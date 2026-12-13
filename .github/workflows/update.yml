@@ -39,7 +39,9 @@ jobs:
         if: github.event_name != 'push'
         env:
           LAW_OC: ${{ secrets.LAW_OC }}
-        run: python3 scripts/fetch_laws.py ${{ inputs.force && '--force' || '' }} | tee fetch.log
+        run: |
+          set -o pipefail
+          python3 scripts/fetch_laws.py ${{ inputs.force && '--force' || '' }} | tee fetch.log
 
       - name: 바뀐 데이터 커밋
         if: github.event_name != 'push'
