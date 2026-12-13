@@ -1,0 +1,65 @@
+name: 법령 업데이트 및 배포
+
+on:
+  schedule:
+    - cron: '17 0 * * 1'   # 매주 월요일 09:17 (한국시간)
+  workflow_dispatch:        # Actions 탭에서 수동 실행
+    inputs:
+      force:
+        description: '바뀐 게 없어도 다시 받기'
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths: ['src/**', 'scripts/**', 'data/**', '.github/workflows/**']
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: law-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: 법제처 API에서 최신 법령 확인
+        if: github.event_name != 'push'
+        env:
+          LAW_OC: ${{ secrets.LAW_OC }}
+        run: python3 scripts/fetch_laws.py ${{ inputs.force && '--force' || '' }} | tee fetch.log
+
+      - name: 바뀐 데이터 커밋
+        if: github.event_name != 'push'
+        run: |
+          if git diff --quiet -- data/; then
+            echo "법령 변경 없음"
+          else
+            git config user.name "law-update-bot"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add data/
+            git commit -m "법령 업데이트: $(grep '^changed' fetch.log | cut -c10-)"
+            git push
+          fi
+
+      - name: HTML 만들기
+        run: python3 scripts/build.py
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+      - id: deploy
+        uses: actions/deploy-pages@v4
